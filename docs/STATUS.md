@@ -8,11 +8,13 @@ _Last verified: 2026-11-27_
 | --- | --- |
 | M0 — baseline build | **done** |
 | M1 — on-device touch shell | **done** |
-| M2 — network gate | **built and tested; not yet run on a device** |
+| M2 — network gate | **done** |
 
 The riskiest assumption in the whole port — that a Netty channel with Minecraft framing runs on
-Android — now has a working client behind it. Status ping and offline-mode login both work, with
-compression. It has not been exercised on real hardware yet.
+Android — is confirmed on hardware. The tablet received a live server's full status JSON over
+Netty (Hypixel, protocol 758, 27k players), and its login attempt reached the encryption-request
+packet of a premium server, which the client reports instead of failing. Offline-mode login and
+compression are covered by the JVM tests.
 
 | Check | Where | Result |
 | --- | --- | --- |
@@ -82,9 +84,9 @@ would never have worked even with the server up. Fixed in `AddressResolver`.
 
 ## Next
 
-1. **Confirm the gate against a server that is actually online.** A status ping to any live server
-   (`mc.hypixel.net`) proves the round trip on hardware; an offline-mode server is needed for a
-   login success.
+1. **Optionally confirm an offline-mode login on the device.** The same code path is proven against
+   the fake server (uncompressed and threshold-0 compressed frames), and the device proved the
+   handshake, framing and read loop; this is now a nice-to-have, not a gate.
 2. **Decide the fate of `:net`.** Either it stays the thin client while `:core`'s desktop
    dependencies are stripped, or `:core`'s own `StatusSession`/`ClientNetwork` replaces it once
    they can be packaged.

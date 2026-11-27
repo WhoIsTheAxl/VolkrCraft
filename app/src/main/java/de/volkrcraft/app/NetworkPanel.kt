@@ -59,7 +59,9 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
         }
 
         override fun onStatus(json: String) {
-            post { append("[status] $json") }
+            // The favicon is tens of kilobytes of base64 and buries the rest of the reply.
+            val readable = json.replace(FAVICON, "\"favicon\":\"<omitted>\"")
+            post { append("[status] $readable") }
         }
 
         override fun onLoginSuccess(uuid: String, name: String) {
@@ -174,4 +176,8 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
         }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        val FAVICON = "\"favicon\":\"data:image/[^\"]*\"".toRegex()
+    }
 }
