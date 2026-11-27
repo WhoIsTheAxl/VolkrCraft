@@ -76,4 +76,9 @@ class MainActivity : Activity() {
         panel.shutdown()
         super.onPause()
     }
+
+    override fun onDestroy() {
+        render.shutdown()
+        super.onDestroy()
+    }
 }

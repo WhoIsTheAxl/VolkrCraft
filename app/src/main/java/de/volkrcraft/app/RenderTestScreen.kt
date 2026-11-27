@@ -41,6 +41,9 @@ class RenderTestScreen(context: Context) : FrameLayout(context) {
     private var surfaceDims: String = ""
 
     init {
+        // Swallow touches so the panel underneath cannot be tapped through.
+        isClickable = true
+
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         addView(
@@ -103,6 +106,11 @@ class RenderTestScreen(context: Context) : FrameLayout(context) {
 
     fun onHidden() {
         visibility = View.GONE
+    }
+
+    /** The activity is going away for good: stop the GL thread with it. */
+    fun shutdown() {
+        surface.shutdown()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
