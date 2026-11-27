@@ -35,4 +35,5 @@ kotlin {
 
 dependencies {
     implementation(project(":input"))
+    implementation(project(":net"))
 }

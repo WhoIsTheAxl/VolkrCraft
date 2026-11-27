@@ -17,6 +17,7 @@ rootProject.name = "volkrcraft"
 
 include(":core")
 include(":input")
+include(":net")
 
 // The Android module needs an SDK to configure. Keep it out of the build on
 // machines (and CI jobs) that only validate the JVM core.

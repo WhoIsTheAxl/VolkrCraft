@@ -4,13 +4,18 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 
 /**
- * M1 shell: no renderer and no network yet. It exists to prove that the touch
- * pipeline and the intent bus run on a real device.
+ * Two debug surfaces, one app:
+ *  - the network gate (milestone M2): Netty, handshake, status ping, offline login
+ *  - the touch pipeline (milestone M1): intent bus driven by real pointer events
+ *
+ * Neither is a game yet, and that is deliberate.
  */
 class MainActivity : Activity() {
     private lateinit var surface: ControlSurfaceView
+    private lateinit var panel: NetworkPanel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,16 +30,34 @@ class MainActivity : Activity() {
             )
 
         surface = ControlSurfaceView(this)
-        setContentView(surface)
+        panel = NetworkPanel(this)
+        panel.onToggleTouchDebug = { toggleTouchDebug() }
+
+        val root = FrameLayout(this)
+        root.addView(panel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(surface, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        surface.visibility = View.GONE
+        setContentView(root)
+    }
+
+    private fun toggleTouchDebug() {
+        if (surface.visibility == View.VISIBLE) {
+            surface.stop()
+            surface.visibility = View.GONE
+        } else {
+            surface.visibility = View.VISIBLE
+            surface.start()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        surface.start()
+        if (surface.visibility == View.VISIBLE) surface.start()
     }
 
     override fun onPause() {
         surface.stop()
+        panel.shutdown()
         super.onPause()
     }
 }
