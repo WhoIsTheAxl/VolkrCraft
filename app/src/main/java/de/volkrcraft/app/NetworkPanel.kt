@@ -52,6 +52,7 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
     private var client: MinecraftClient? = null
 
     var onToggleTouchDebug: (() -> Unit)? = null
+    var onToggleRenderTest: (() -> Unit)? = null
 
     private val listener = object : ConnectionListener {
         override fun onLog(message: String) {
@@ -104,7 +105,12 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
                 action("Clear") { logView.text = "" },
             ),
         )
-        addView(action("Touch debug") { onToggleTouchDebug?.invoke() })
+        addView(
+            row(
+                action("Touch debug") { onToggleTouchDebug?.invoke() },
+                action("Render test") { onToggleRenderTest?.invoke() },
+            ),
+        )
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         append("VolkrCraft — network gate")

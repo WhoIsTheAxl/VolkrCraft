@@ -9,6 +9,7 @@ _Last verified: 2026-11-27_
 | M0 — baseline build | **done** |
 | M1 — on-device touch shell | **done** |
 | M2 — network gate | **done** |
+| M3 — renderer on the tablet | **in progress**: EGL + GLES 3.1 clear-colour surface built, awaiting a device look |
 
 The riskiest assumption in the whole port — that a Netty channel with Minecraft framing runs on
 Android — is confirmed on hardware. The tablet received a live server's full status JSON over
@@ -40,7 +41,8 @@ from API 26. This is a platform requirement, not a build setting to tweak.
 | `:core` | Imported Minosoft tree (protocol, data, physics, rendering) plus the boundary check |
 | `:input` | Device-independent input layer. No dependencies |
 | `:net` | Netty-only client: framing, varint/string/zlib primitives, status ping, offline login |
-| `:app` | Android shell: network panel, touch debug surface, manifest |
+| `:app` | Android shell: network panel, touch debug surface, render test screen, manifest |
+| `:render` | Android GL: EGL context, GL thread, `RenderBackend` seam, backends |
 
 Our code lives under `de.volkrcraft`, never under `de.bixilon.minosoft`, so re-importing upstream
 cannot overwrite it. `:net` exists separately from `:core` because `:core` would drag JNA, zstd
@@ -64,6 +66,23 @@ The app reports that plainly instead of failing obscurely.
 Tests drive the client against a fake in-process server, so they need no internet and no real
 Minecraft server: status JSON round-trip, login with an uncompressed frame, login with a threshold
 of zero (forced zlib path).
+
+## The render seam
+
+`:render` owns the window side: `RenderSurfaceView` creates the EGL display, a 24-bit depth / 8-bit
+stencil ES 3 window config, an ES 3.1 context (falling back to "highest ES 3.x" when a driver
+rejects the minor version), the window surface and the thread all of it lives on. A `RenderBackend`
+only ever sees a current context, in a fixed order: `create`, `resize`, `drawFrame`…, `close`.
+
+That split is the Android answer to Minosoft's own `RenderSystem` + `RenderSystemFactory` +
+`WindowFactory` seams: replacing the current `ClearColorBackend` with the real Minosoft
+`RenderSystem` adapter later touches no surface code. The clear colour is Minosoft's default sky, so
+the next step inherits the frame the game would have produced.
+
+The render test screen shows what the driver reported (`GL_VERSION`, renderer, vendor, ES version)
+on top of the cleared frame, which is what makes the tablet run diagnostic instead of decorative.
+`GLSurfaceView` is deliberately not used: Minosoft's `Rendering.start()` owns its own loop, so the
+port has to own the context too.
 
 ## The debt allowlist
 
@@ -90,4 +109,5 @@ would never have worked even with the server up. Fixed in `AddressResolver`.
 2. **Decide the fate of `:net`.** Either it stays the thin client while `:core`'s desktop
    dependencies are stripped, or `:core`'s own `StatusSession`/`ClientNetwork` replaces it once
    they can be packaged.
-3. **Then rendering:** GLES 3.1 backend behind the existing `RenderSystem` factory seam.
+3. **Rendering, next steps:** look at the cleared frame on the tablet, then draw a quad through a
+   shader, then a texture, then chunk sections through the same seam.

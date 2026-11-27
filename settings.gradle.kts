@@ -23,4 +23,5 @@ include(":net")
 // machines (and CI jobs) that only validate the JVM core.
 if (System.getenv("ANDROID_HOME") != null || System.getenv("ANDROID_SDK_ROOT") != null) {
     include(":app")
+    include(":render")
 }
