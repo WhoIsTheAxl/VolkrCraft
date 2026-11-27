@@ -2,12 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to read the active network's DNS servers for SRV lookups. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-feature
         android:name="android.hardware.touchscreen"
         android:required="true" />
 
     <application
+        android:name=".VolkrCraftApp"
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:label="VolkrCraft"

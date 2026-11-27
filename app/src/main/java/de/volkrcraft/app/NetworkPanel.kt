@@ -28,8 +28,8 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
     }
 
     private val portField = EditText(context).apply {
-        setText("25565")
-        hint = "port"
+        setText("")
+        hint = "port (blank = auto)"
         inputType = InputType.TYPE_CLASS_NUMBER
     }
 
@@ -75,7 +75,12 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
         }
 
         override fun onError(error: Throwable) {
-            post { append("[error] ${error.javaClass.simpleName}: ${error.message}") }
+            post {
+                append("[error] ${error.javaClass.simpleName}: ${error.message}")
+                if (error is java.net.ConnectException) {
+                    append("[hint] nothing accepted the connection: the server may be offline, or the port may be wrong")
+                }
+            }
         }
 
         override fun onClosed() {
@@ -102,6 +107,7 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
 
         append("VolkrCraft — network gate")
         append("protocol 1.18.2 (758). Ping works against any server; login only against offline-mode servers.")
+        append("Leave the port empty to use the server's SRV record (then 25565), like the Java client.")
     }
 
     fun shutdown() {
@@ -126,9 +132,10 @@ class NetworkPanel(context: Context) : LinearLayout(context) {
             append("[error] no server address")
             return
         }
-        val port = portField.text.toString().trim().toIntOrNull()
-        if (port == null || port !in 1..65535) {
-            append("[error] bad port '${portField.text}'")
+        val portText = portField.text.toString().trim()
+        val port = portText.toIntOrNull()
+        if (portText.isNotEmpty() && (port == null || port !in 1..65535)) {
+            append("[error] bad port '$portText'")
             return
         }
 

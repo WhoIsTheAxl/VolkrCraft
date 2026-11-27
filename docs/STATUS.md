@@ -19,7 +19,7 @@ compression. It has not been exercised on real hardware yet.
 | `:core` compiles | local + CI | **PASS** |
 | `:core:boundaryCheck` | local + CI | **PASS** — 96 files of declared debt |
 | `:input` compiles | local + CI | **PASS** |
-| `:net` protocol tests | local + CI | **PASS** — 3 tests |
+| `:net` tests | local + CI | **PASS** — 8 tests (3 protocol, 5 address resolution) |
 | `:app:assembleDebug` | CI only | **PASS** — `volkrcraft-debug-apk`, ~2.0 MB |
 
 No Android SDK exists on the development box, so `:app` is verified only by CI. `settings.gradle.kts`
@@ -51,6 +51,11 @@ Connects over Netty, sends a handshake, then either a status request or a login 
 paths. It stops at login success: play state, keepalive, chunk streaming and encryption are out of
 scope deliberately.
 
+Addresses behave like the Java client: an empty port means `_minecraft._tcp.<host>` SRV first, then
+25565, and each SRV target is tried in turn. On Android dnsjava needs a `Context` to read the active
+network's DNS servers, which `VolkrCraftApp` supplies; without it the lookup fails and the plain
+address is used.
+
 An online-mode server replies with an encryption request, which needs a Microsoft account login.
 The app reports that plainly instead of failing obscurely.
 
@@ -64,11 +69,22 @@ of zero (forced zlib path).
 (`android.*` is banned outright; `javafx.*` and `org.lwjgl.*` are banned unless listed). The check
 fails in both directions, so the list can only shrink deliberately.
 
+## First device test (2026-11-27)
+
+The panel ran on the tablet and reported `AnnotatedConnectException: Connection refused` for
+`mc.play-pixelworld.co.uk:25704`. That server was offline at the time: its SRV record points at
+port 25689, and an independent status API also failed to reach it. The error was therefore the
+client telling the truth, not a crash — the JVM path had already been proven against a live server
+(Hypixel returned its status JSON).
+
+What the test did expose: the client ignored SRV records, so a hostname whose real port differs
+would never have worked even with the server up. Fixed in `AddressResolver`.
+
 ## Next
 
-1. **Run the gate on the device.** Everything here is verified on a JVM and in an APK build; the
-   claim "Netty works on Android" is still an inference until the panel reports a real server's
-   status JSON on the tablet.
+1. **Confirm the gate against a server that is actually online.** A status ping to any live server
+   (`mc.hypixel.net`) proves the round trip on hardware; an offline-mode server is needed for a
+   login success.
 2. **Decide the fate of `:net`.** Either it stays the thin client while `:core`'s desktop
    dependencies are stripped, or `:core`'s own `StatusSession`/`ClientNetwork` replaces it once
    they can be packaged.

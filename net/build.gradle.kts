@@ -28,6 +28,9 @@ dependencies {
     api("io.netty:netty-handler:$nettyVersion")
     api("io.netty:netty-transport:$nettyVersion")
 
+    // SRV records: the Java client resolves _minecraft._tcp.<host> when no port is given.
+    api("dnsjava:dnsjava:3.6.5")
+
     testImplementation(kotlin("test-junit5"))
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.4")
 }

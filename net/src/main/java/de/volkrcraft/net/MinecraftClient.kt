@@ -46,7 +46,8 @@ interface ConnectionListener {
 
 class MinecraftClient(
     private val host: String,
-    private val port: Int,
+    /** `null` means "work it out": SRV record first, then 25565, like the Java client. */
+    private val port: Int?,
     private val listener: ConnectionListener,
     private val protocolVersion: Int = PROTOCOL_1_18_2,
 ) : AutoCloseable {
@@ -59,6 +60,12 @@ class MinecraftClient(
     private var username: String = ""
     private var group: NioEventLoopGroup? = null
     private var channel: Channel? = null
+
+    /** Port actually used for the handshake; an SRV record can change it. */
+    @Volatile
+    private var connectPort: Int = AddressResolver.DEFAULT_PORT
+
+    private var lastError: Throwable? = null
 
     fun ping() {
         mode = Mode.STATUS
@@ -74,9 +81,35 @@ class MinecraftClient(
     private fun connect() {
         val group = NioEventLoopGroup(1)
         this.group = group
-        listener.onLog("connecting to $host:$port — protocol $protocolVersion, ${mode.name.lowercase(Locale.ROOT)}")
+        listener.onLog(
+            "connecting to $host:${port ?: "auto"} — protocol $protocolVersion, ${mode.name.lowercase(Locale.ROOT)}",
+        )
 
-        val bootstrap = Bootstrap()
+        // DNS must not block the caller (the UI thread on Android).
+        group.next().execute { resolveAndConnect(group) }
+    }
+
+    private fun resolveAndConnect(group: NioEventLoopGroup) {
+        val targets = AddressResolver.resolve(host, port)
+        for (target in targets) {
+            if (target.fromSrv) listener.onLog("SRV record: ${target.host}:${target.port}")
+        }
+        attempt(group, targets, 0)
+    }
+
+    private fun attempt(group: NioEventLoopGroup, targets: List<ServerAddress>, index: Int) {
+        if (group !== this.group) return
+        if (index >= targets.size) {
+            listener.onError(lastError ?: IllegalStateException("connect failed"))
+            close()
+            return
+        }
+
+        val target = targets[index]
+        connectPort = target.port
+        if (targets.size > 1) listener.onLog("trying ${target.host}:${target.port}")
+
+        Bootstrap()
             .group(group)
             .channel(NioSocketChannel::class.java)
             .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, CONNECT_TIMEOUT_MS)
@@ -89,16 +122,26 @@ class MinecraftClient(
                         .addLast("handler", ClientHandler())
                 }
             })
+            .connect(target.host, target.port)
+            .addListener(ChannelFutureListener { future ->
+                if (future.isSuccess) {
+                    channel = future.channel()
+                    return@ChannelFutureListener
+                }
 
-        bootstrap.connect(host, port).addListener(ChannelFutureListener { future ->
-            if (future.isSuccess) {
-                channel = future.channel()
-            } else {
-                listener.onLog("connect failed")
-                listener.onError(future.cause() ?: IllegalStateException("connect failed"))
-                close()
-            }
-        })
+                val cause = future.cause() ?: IllegalStateException("connect failed")
+                lastError = cause
+                listener.onLog(
+                    "connect failed: ${target.host}:${target.port} " +
+                        "(${cause.javaClass.simpleName}: ${cause.message})",
+                )
+                if (index + 1 < targets.size) {
+                    attempt(group, targets, index + 1)
+                } else {
+                    listener.onError(cause)
+                    close()
+                }
+            })
     }
 
     private fun handlePacket(ctx: ChannelHandlerContext, msg: ByteBuf) {
@@ -157,8 +200,9 @@ class MinecraftClient(
             val handshake = ctx.alloc().buffer()
             VarInt.write(handshake, 0x00)
             VarInt.write(handshake, protocolVersion)
+            // The typed hostname, not the SRV target: proxies route on it.
             handshake.writeMcString(host)
-            handshake.writeShort(port)
+            handshake.writeShort(connectPort)
             VarInt.write(handshake, if (mode == Mode.STATUS) 1 else 2)
             ctx.writeAndFlush(handshake)
 
