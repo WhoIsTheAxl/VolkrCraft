@@ -4,72 +4,62 @@ _Last verified: 2026-11-27_
 
 ## Where the project stands
 
-**Milestone M0 (baseline build) is done.** The entire Minosoft source tree is imported into a
-single JVM module, `:core`, and it compiles cleanly.
+**M0 (baseline) and M1 (on-device shell) are done.** The imported Minosoft tree compiles as a
+JVM library, and an installable Android app now runs the touch pipeline and the intent bus on a
+real device. There is still no renderer and no network.
 
-| Check | Command | Result |
+| Check | Where | Result |
 | --- | --- | --- |
-| Kotlin compile | `./gradlew :core:compileKotlin` | **PASS** — 0 errors (warnings only) |
-| Desktop-boundary check | `./gradlew :core:boundaryCheck` | **PASS** — 96 files of declared debt |
-| CI | `.github/workflows/build.yml` | runs both of the above on JDK 17 |
+| `:core` compiles | local + CI | **PASS** — 0 errors |
+| `:core:boundaryCheck` | local + CI | **PASS** — 96 files of declared debt |
+| `:input` compiles | local + CI | **PASS** |
+| `:app:assembleDebug` | CI only | **PASS** — `volkrcraft-debug-apk`, ~0.9 MB |
 
-Nothing is running on Android yet. There is no `:app` module, no GLES backend and no APK.
+No Android SDK exists on the development box, so `:app` is verified only by CI. `settings.gradle.kts`
+includes it only when `ANDROID_HOME`/`ANDROID_SDK_ROOT` is set, which keeps local JVM work fast.
+
+## Modules
+
+| Module | What it is |
+| --- | --- |
+| `:core` | Imported Minosoft tree (protocol, data, physics, rendering) plus the boundary check |
+| `:input` | VolkrCraft's own device-independent input layer. No dependencies at all |
+| `:app` | Android shell: manifest, activity, canvas debug surface, touch source |
+
+`:input` is deliberately separate from `:core`. The APK must not package Minosoft's desktop
+dependencies (JNA, zstd natives, Netty, LWJGL) just to reach the intent layer, and `:core` can
+depend on `:input` later without a cycle. Our code lives under `de.volkrcraft`, never under
+`de.bixilon.minosoft`, so re-importing upstream cannot overwrite it.
+
+## What the shell actually does
+
+`TouchInputSource` turns pointer events into intents: a stick gives movement, buttons give held
+actions, the hotbar strip gives a slot, and any pointer that misses a control becomes a look drag.
+`IntentBus` converts that into one snapshot per tick with press/release edges derived centrally.
+`ControlSurfaceView` draws the controls and a live readout of the bus (axes, held/pressed/released,
+hotbar slot, pointer count, frame rate) on a plain canvas.
+
+Everything drawn is throwaway debug chrome. The layout data, the geometry mapping and the intent
+layer are not.
 
 ## Provenance of the imported code
 
 - Upstream: <https://github.com/Bixilon/Minosoft> (GPL-3.0)
 - Commit: `18a17f311c8a0f52185a9065d096416b9bf2885d` (`master`, fetched 2026-11-27)
-- Import: `tools/import-minosoft.sh <path-to-Minosoft-checkout>` copies the upstream
-  `de/bixilon` tree, the root `example/` package (required by
-  `gui/rendering/system/base/texture/.../TextureBuffer.kt`) and upstream resources.
-- Files imported: ~2,996. Nothing is excluded at the baseline — excluding `gui` was tried and
-  produced ~7,700 errors, because core backbone classes (`PlaySession`, `ChatComponent`,
-  `BlockState`, …) reference the GUI tree. Subtraction happens later, guided by the boundary
-  allowlist, not by deleting directories up front.
+- Import: `tools/import-minosoft.sh <path-to-Minosoft-checkout>` copies the upstream `de/bixilon`
+  tree, the root `example/` package (required by a texture-buffer helper) and upstream resources.
 
 ## The debt allowlist
 
-`tools/boundary-allowlist.txt` lists every imported file that still touches a desktop-only API
-(`android.*` is banned outright; `javafx.*` and `org.lwjgl.*` are banned unless listed).
-`boundaryCheck` fails the build in **both** directions:
+`tools/boundary-allowlist.txt` lists every imported file still touching a desktop-only API
+(`android.*` is banned outright; `javafx.*` and `org.lwjgl.*` are banned unless listed). The check
+fails in both directions, so the list can only shrink deliberately. Regenerate with
+`tools/refresh-allowlist.sh` when a change is genuinely intended.
 
-- a file that imports a banned package but is not on the list fails the build, and
-- a file that is on the list but no longer needs it also fails the build.
+## Next
 
-That second rule is what keeps the debt from rotting: the list can only shrink by accident-free
-conviction, never silently grow. Regenerate with `tools/refresh-allowlist.sh` when a change is
-genuinely intended.
-
-Real coupling to remove, measured on the imported tree:
-
-- JavaFX: 59 upstream files import it (50 of them in `gui/`). Only a handful of symbols actually
-  survive in core code: `javafx.scene.text.Text`, `TextFlow`, `javafx.scene.image.Image`,
-  `javafx.application.Platform`.
-- LWJGL: `org.lwjgl.system.MemoryUtil` in `util/KUtil.kt` and
-  `util/collections/{MemoryOptions,BufferFloatList,FragmentedFloatList,BufferIntList}.kt`.
-  These want a plain-Java primitive-buffer replacement, not an Android shim.
-
-## Known Android-hostile dependencies in the tree
-
-`oshi-core` (JNA), `zstd-jni`, `jcl-core`, `clikt`/`jline` (terminal), Netty epoll natives,
-LWJGL, JavaFX. Each is either replaced, made optional, or isolated behind a boundary.
-
-## Next steps
-
-1. **Write `docs/` + plan artifact fixes** — record the `local/` package finding
-   (`LocalConnection`, `LocalChunkManager`, `FlatGenerator`, `MemoryStorage`): an integrated
-   local world does exist upstream, so a single-player flat world is a realistic M1 target.
-2. **M1 — `:app` module skeleton**: Android application module, minSdk 24, AGP + Gradle wrapper,
-   CI job that builds a debug APK (`assembleDebug`) and uploads it as a workflow artifact.
-3. **M2 — login + chat on device, no GL** (the CI gate that must pass before any rendering work):
-   Netty over Android sockets, MS auth token flow, chat text rendered in a plain Android view.
-4. After that: GLES 3.1 rendering backend, shader porting, then world rendering.
-
-## Constraints to keep in mind
-
-- No Android SDK on the development box, so only `:core` can be verified locally. APK builds
-  are proven in CI.
-- Bash backgrounding does not survive a command returning; long builds run in the foreground
-  under `timeout`, incrementally.
-- Kotlin 2.4.0 requires Gradle ≥ 8.14.4 (wrapper is pinned to 8.14.4, `gradle-8.7` in the local
-  tools dir is only used to bootstrap the wrapper).
+1. **Wire the intent layer to a player.** Right now intents are displayed, not consumed. The
+   consumer belongs in `:core`, not `:app`.
+2. **Network gate (M2).** Netty over Android sockets, login, chat — the piece no one has verified
+   on ART and the highest risk in the whole project.
+3. **Rendering.** GLES 3.1 backend behind the existing `RenderSystem` factory seam.
